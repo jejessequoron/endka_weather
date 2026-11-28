@@ -2,92 +2,107 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 
-df = pd.read_csv("weather.csv")
-print("Rows and columns:", df.shape)
-print(df.head())
+# load the weather data
 
+df = pd.read_csv("weather.csv")
+print("Dataset size:", df.shape)
+
+# clean missing values and repeated date-region records
 print("\nMissing values:\n", df.isna().sum())
+df["date"] = pd.to_datetime(df["date"], errors="coerce")
 df = df.dropna(subset=["date", "region"])
+
 for col in ["temperature_c", "precipitation_mm", "wind_speed_kmh"]:
+    df[col] = pd.to_numeric(df[col], errors="coerce")
     df[col] = df[col].fillna(df[col].median())
 
-print("Duplicates:", df.duplicated(subset=["date", "region"]).sum())
 df = df.drop_duplicates(subset=["date", "region"])
+df = df.sort_values(["region", "date"])
+print("\nDataset size after cleaning:", df.shape)
 
-df["date"] = pd.to_datetime(df["date"])
-df["month"] = df["date"].dt.month
-
+# check possible outliers using the iqr method; keep them because they may be real weather events
+print("\nPossible outliers:")
 for col in ["temperature_c", "precipitation_mm", "wind_speed_kmh"]:
     q1, q3 = np.percentile(df[col], [25, 75])
     iqr = q3 - q1
     outliers = df[(df[col] < q1 - 1.5 * iqr) | (df[col] > q3 + 1.5 * iqr)]
-    print(col, "outliers:", len(outliers))
+    print(col, ":", len(outliers))
 
-monthly = df.groupby("month")["temperature_c"].mean().round(1)
-print("\nTask 1. Average temperature by month:\n", monthly)
+# task 1: calculate the average temperature for each month across all regions
+monthly = df.groupby(df["date"].dt.month)["temperature_c"].mean().reindex(range(1, 13))
+months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+monthly.index = months
+print("\nTask 1. Average temperature by month:\n", monthly.round(1))
 
 plt.figure(figsize=(10, 5))
 plt.bar(monthly.index, monthly.values, color="orange")
-plt.title("Average temperature by month")
+plt.title("Average Temperature by Month")
 plt.xlabel("Month")
 plt.ylabel("Temperature (°C)")
-plt.xticks(range(1, 13))
-plt.savefig("task1_month_temp.png", dpi=150)
+plt.savefig("task1_month_temp.png", dpi=150, bbox_inches="tight")
 plt.close()
 
+# task 2: find the region with the highest total precipitation
 rain = df.groupby("region")["precipitation_mm"].sum().sort_values(ascending=False)
-print("\nTask 2. Total precipitation by city:\n", rain)
+print("\nTask 2. Total precipitation by region:\n", rain.round(1))
 print("Most precipitation:", rain.index[0], "-", round(rain.iloc[0], 1), "mm")
 
 plt.figure(figsize=(8, 5))
 plt.bar(rain.index, rain.values, color="steelblue")
-plt.title("Total precipitation by city")
+plt.title("Total Precipitation by Region")
+plt.xlabel("Region")
 plt.ylabel("Precipitation (mm)")
-plt.savefig("task2_precipitation.png", dpi=150)
+plt.savefig("task2_precipitation.png", dpi=150, bbox_inches="tight")
 plt.close()
 
-city_name = "Almaty"
-city = df[df["region"] == city_name]
-trend = city["temperature_c"].rolling(7).mean()
-print("\nTask 3.", city_name, "hottest:", city["temperature_c"].max(),
-      "coldest:", city["temperature_c"].min())
+# task 3: show daily temperature and the seven-day average for one selected region
+selected_region = "Almaty"
+region = df[df["region"] == selected_region].sort_values("date")
+trend = region["temperature_c"].rolling(7).mean()
+print("\nTask 3.", selected_region)
+print("Hottest:", region["temperature_c"].max(), "°C")
+print("Coldest:", region["temperature_c"].min(), "°C")
 
 plt.figure(figsize=(12, 5))
-plt.plot(city["date"], city["temperature_c"], color="lightcoral", label="Daily")
-plt.plot(city["date"], trend, color="darkred", label="7-day average")
-plt.title("Temperature trend in " + city_name)
+plt.plot(region["date"], region["temperature_c"], label="Daily temperature", color="lightcoral")
+plt.plot(region["date"], trend, label="7-day average", color="darkred")
+plt.title("Temperature Trend in " + selected_region)
+plt.xlabel("Date")
 plt.ylabel("Temperature (°C)")
 plt.legend()
-plt.savefig("task3_trend.png", dpi=150)
+plt.savefig("task3_trend.png", dpi=150, bbox_inches="tight")
 plt.close()
 
-corr = df[["temperature_c", "wind_speed_kmh", "precipitation_mm"]].corr().round(2)
-print("\nTask 4. Correlation (-1 to +1, 0 = no link):\n", corr)
+# task 4: calculate correlations between all three weather measurements
+cols = ["temperature_c", "wind_speed_kmh", "precipitation_mm"]
+corr = df[cols].corr().round(2)
+print("\nTask 4. Correlation matrix:\n", corr)
 
-plt.figure(figsize=(8, 5))
-plt.scatter(df["temperature_c"], df["wind_speed_kmh"], s=8, color="seagreen")
-plt.title("Temperature vs wind speed")
-plt.xlabel("Temperature (°C)")
-plt.ylabel("Wind speed (km/h)")
-plt.savefig("task4_scatter.png", dpi=150)
+# scatter plots show each pair of variables
+fig, ax = plt.subplots(1, 3, figsize=(15, 4))
+pairs = [(cols[0], cols[1]), (cols[0], cols[2]), (cols[1], cols[2])]
+for i, (x, y) in enumerate(pairs):
+    ax[i].scatter(df[x], df[y], s=8)
+    ax[i].set_xlabel(x)
+    ax[i].set_ylabel(y)
+    ax[i].set_title(x + " vs " + y)
+plt.tight_layout()
+plt.savefig("task4_correlation.png", dpi=150, bbox_inches="tight")
 plt.close()
 
-df = df.sort_values(["region", "date"])
-df["change"] = np.abs(df.groupby("region")["temperature_c"].diff())
+# task 5: find the day with the smallest temperature change from the previous day
+# the data is sorted by region and date, so diff compares each region with its previous record
+df["change"] = df.groupby("region")["temperature_c"].diff().abs()
+print("\nTask 5. Most stable day in each region:")
+stable = df.loc[df.groupby("region")["change"].idxmin(), ["region", "date", "temperature_c", "change"]]
+print(stable.to_string(index=False))
 
-print("\nTask 5. Most stable day in each city:")
-for name in df["region"].unique():
-    part = df[df["region"] == name]
-    best = part.loc[part["change"].idxmin()]
-    print(name, "-", best["date"].date(), "temp", best["temperature_c"],
-          "changed only", round(best["change"], 1), "°C")
-
-avg_change = df.groupby("region")["change"].mean().round(2).sort_values()
 plt.figure(figsize=(8, 5))
-plt.bar(avg_change.index, avg_change.values, color="mediumpurple")
-plt.title("Average day-to-day temperature change")
-plt.ylabel("°C per day")
-plt.savefig("task5_stability.png", dpi=150)
+plt.bar(stable["region"], stable["change"], color="mediumpurple")
+plt.title("Smallest Day-to-Day Temperature Change")
+plt.xlabel("Region")
+plt.ylabel("Temperature change (°C)")
+plt.savefig("task5_stability.png", dpi=150, bbox_inches="tight")
 plt.close()
 
 print("\nDone! 5 charts were saved as PNG files.")
