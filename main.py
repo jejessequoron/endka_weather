@@ -3,7 +3,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 # load the weather data
-
 df = pd.read_csv("weather.csv")
 print("Dataset size:", df.shape)
 
@@ -90,18 +89,33 @@ plt.tight_layout()
 plt.savefig("task4_correlation.png", dpi=150, bbox_inches="tight")
 plt.close()
 
-# task 5: find the day with the smallest temperature change from the previous day
-# the data is sorted by region and date, so diff compares each region with its previous record
+# task 5: find the most stable temperature day in each region
 df["change"] = df.groupby("region")["temperature_c"].diff().abs()
-print("\nTask 5. Most stable day in each region:")
-stable = df.loc[df.groupby("region")["change"].idxmin(), ["region", "date", "temperature_c", "change"]]
-print(stable.to_string(index=False))
+
+print("\nTask 5. Most stable days in each region:")
+
+for name in df["region"].unique():
+    part = df[df["region"] == name]
+    smallest = part["change"].min()
+    best = part[part["change"] == smallest]
+
+    print(name)
+    print(best[["date", "temperature_c", "change"]].round(1).to_string(index=False))
+
+min_change = df.groupby("region")["change"].min()
 
 plt.figure(figsize=(8, 5))
-plt.bar(stable["region"], stable["change"], color="mediumpurple")
+bars = plt.bar(min_change.index, min_change.values, color="mediumpurple")
 plt.title("Smallest Day-to-Day Temperature Change")
 plt.xlabel("Region")
 plt.ylabel("Temperature change (°C)")
+
+# show the value above each bar, including zero values
+for bar, value in zip(bars, min_change.values):
+    plt.text(bar.get_x() + bar.get_width() / 2, value + 0.002,
+             f"{value:.1f}", ha="center")
+
+plt.ylim(0, max(min_change.values) + 0.03)
 plt.savefig("task5_stability.png", dpi=150, bbox_inches="tight")
 plt.close()
 
